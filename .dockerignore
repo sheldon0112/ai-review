@@ -1,0 +1,29 @@
+# 与 .gitignore 类似，减小构建上下文体积、加速镜像构建
+target/
+**/target/
+.git/
+.gitignore
+.github/
+.idea/
+.vscode/
+*.iml
+
+# 本地配置与密钥（构建产物不应依赖本地环境变量）
+.env
+.env.*
+!.env.example
+
+# 系统与日志
+.DS_Store
+*.log
+logs/
+
+# 文档不进镜像
+docs/
+README.md
+CONTRIBUTING.md
+LICENSE
+
+# 脚本与数据（容器内不需要）
+scripts/
+docker-data/

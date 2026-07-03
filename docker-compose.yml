@@ -1,0 +1,58 @@
+# AI Review 一键编排：app + MySQL
+# 用法：复制 .env.example 为 .env 并填入 LLM/Git 密钥，然后 `docker compose up -d`
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: ai-review-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-root}
+      MYSQL_DATABASE: ai_review
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-authentication-plugin=caching_sha2_password
+    ports:
+      - "3307:3306"   # 宿主机 3307，避免与本地 MySQL 冲突；容器内仍 3306
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${DB_PASSWORD:-root}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - ai-review-net
+
+  app:
+    build: .
+    image: ai-review:latest
+    container_name: ai-review-app
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 5002
+      # 通过容器网络连接 mysql 服务（主机名即服务名 mysql）
+      DB_URL: jdbc:mysql://mysql:3306/ai_review?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      DB_DRIVER: com.mysql.cj.jdbc.Driver
+      DB_USER: root
+      DB_PASSWORD: ${DB_PASSWORD:-root}
+      DB_PLATFORM: org.hibernate.dialect.MySQLDialect
+      # LLM / Git / 通知等配置从 .env 注入（env_file）
+      TZ: Asia/Shanghai
+    env_file:
+      - .env
+    ports:
+      - "5002:5002"
+    networks:
+      - ai-review-net
+
+volumes:
+  mysql-data:
+
+networks:
+  ai-review-net:
+    driver: bridge

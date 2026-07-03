@@ -1,0 +1,29 @@
+# GitLab CI：编译 + 测试
+# 适用于代码托管在 GitLab 的场景
+variables:
+  MAVEN_OPTS: "-Dmaven.repo.local=.m2/repository"
+  MAVEN_CLI_OPTS: "-B -ntp"
+
+cache:
+  key:
+    files:
+      - pom.xml
+  paths:
+    - .m2/repository
+
+stages:
+  - build
+
+build:jdk17:
+  stage: build
+  image: maven:3.9-eclipse-temurin-17
+  script:
+    - mvn $MAVEN_CLI_OPTS clean verify
+  artifacts:
+    name: "ai-review-jar-${CI_COMMIT_SHORT_SHA}"
+    when: on_success
+    expire_in: 7 days
+    paths:
+      - target/*.jar
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event"
