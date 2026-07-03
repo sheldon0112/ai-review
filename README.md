@@ -2,8 +2,7 @@
 
 > 基于 LLM（大语言模型）的自动化代码审查服务，接入 GitHub / GitLab / Gitea，对 PR / MR / Push 的代码变更进行 AI 评审，结果回写评论并推送至 IM 群，提供可视化审查大盘。
 
-作者：**binghe**（微信：hacker_binghe · 公众号：冰河技术 · [GitHub](https://github.com/binghe001)）
-
+作者：**sheldon**
 协议：[Apache-2.0](LICENSE)
 
 ---
