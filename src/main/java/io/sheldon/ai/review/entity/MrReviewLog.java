@@ -7,7 +7,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 /**
- * @author sheldon
+ * @author Sheldon
  * @version 1.0.0
  * @description MR CR记录
  */
@@ -57,4 +57,7 @@ public class MrReviewLog {
     @Column(name = "deletions")
     @Builder.Default
     private Integer deletions = 0;
+
+    @Column(name = "commit_sha", length = 64)
+    private String commitSha;
 }

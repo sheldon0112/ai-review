@@ -1,0 +1,13 @@
+{
+  "decision": "accept",
+  "severity": "minor",
+  "failed_checks": [
+    "vertical-7 B classified up; expected down",
+    "vertical-7 A and B were classified as the same vertical direction"
+  ],
+  "direction": "247.5",
+  "labeled_evidence": "正常尺寸带标签审查中，鼻尖与视线明确在屏幕左侧；相较225低头幅度减弱，但未出现明确上仰，且连续过渡到270。",
+  "continuity_evidence": "225→247.5→270未出现反转、身份变化、轮廓破裂或显著注册跳变。",
+  "reviewed_by": "independent-final-visual-qa",
+  "reason": "这是中间方向的垂直提示轻微模糊，不是错误象限或基准方向失败。"
+}

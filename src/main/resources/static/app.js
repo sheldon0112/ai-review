@@ -2,6 +2,9 @@
 let currentData = [];
 let charts = {};
 let currentReviewType = 'mr';
+let currentPage = 1;
+let pageSize = 20;
+let totalPages = 1;
 
 // 初始化
 document.addEventListener('DOMContentLoaded', function() {
@@ -77,17 +80,22 @@ function switchTab(tab) {
 }
 
 // 加载数据
-async function loadData() {
+async function loadData(resetPage = true) {
+    if (resetPage) {
+        currentPage = 1;
+    }
     try {
         // 获取筛选条件
         const startDate = document.getElementById('startDate').value;
         const endDate = document.getElementById('endDate').value;
-        const authors = Array.from(document.getElementById('authors').selectedOptions).map(opt => opt.value);
-        const projectNames = Array.from(document.getElementById('projectNames').selectedOptions).map(opt => opt.value);
+        const authors = Array.from(document.getElementById('authors').selectedOptions).map(opt => opt.value).filter(Boolean);
+        const projectNames = Array.from(document.getElementById('projectNames').selectedOptions).map(opt => opt.value).filter(Boolean);
         
         // 构建查询参数
         const params = new URLSearchParams();
         params.append('type', currentReviewType);
+        params.append('page', currentPage);
+        params.append('size', pageSize);
         if (startDate) {
             const startTimestamp = Math.floor(new Date(startDate + ' 00:00:00').getTime() / 1000);
             params.append('updated_at_gte', startTimestamp);
@@ -117,6 +125,9 @@ async function loadData() {
         // 更新统计信息
         document.getElementById('totalRecords').textContent = result.total || 0;
         document.getElementById('averageScore').textContent = (result.average_score || 0).toFixed(2);
+        currentPage = result.page || currentPage;
+        totalPages = result.total_pages || 1;
+        updatePaginationControls(result.total || 0);
         
         // 更新表格
         renderTable(currentData);
@@ -131,6 +142,35 @@ async function loadData() {
         const colCount = currentReviewType === 'push' ? 8 : 9;
         tbody.innerHTML = `<tr><td colspan="${colCount}" class="px-6 py-4 text-center text-red-500 dark:text-red-400">加载失败: ${error.message}</td></tr>`;
     }
+}
+
+function updatePaginationControls(total) {
+    const infoEl = document.getElementById('paginationInfo');
+    const prevBtn = document.getElementById('prevPageBtn');
+    const nextBtn = document.getElementById('nextPageBtn');
+    if (infoEl) {
+        infoEl.textContent = `第 ${currentPage} / ${totalPages} 页（共 ${total} 条）`;
+    }
+    if (prevBtn) {
+        prevBtn.disabled = currentPage <= 1;
+    }
+    if (nextBtn) {
+        nextBtn.disabled = currentPage >= totalPages;
+    }
+}
+
+function changePage(delta) {
+    const target = currentPage + delta;
+    if (target < 1 || target > totalPages) {
+        return;
+    }
+    currentPage = target;
+    loadData(false);
+}
+
+function changePageSize(newSize) {
+    pageSize = parseInt(newSize, 10) || 20;
+    loadData(true);
 }
 
 // 检查当前是否为暗色模式

@@ -9,7 +9,7 @@ import org.springframework.stereotype.Repository;
 import java.util.List;
 
 /**
- * @author sheldon
+ * @author Sheldon
  * @version 1.0.0
  * @description MR CR数据处理
  */
@@ -34,4 +34,6 @@ public interface MrReviewLogRepository extends JpaRepository<MrReviewLog, Long> 
 
     @Query("SELECT DISTINCT m.projectName FROM MrReviewLog m ORDER BY m.projectName")
     List<String> findDistinctProjectNames();
+
+    boolean existsByProjectNameAndCommitSha(String projectName, String commitSha);
 }

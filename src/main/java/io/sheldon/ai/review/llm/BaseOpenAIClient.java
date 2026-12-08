@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 /**
- * @author sheldon
+ * @author Sheldon
  * @version 1.0.0
  * @description 大模型基础客户端
  */
@@ -25,8 +25,10 @@ public abstract class BaseOpenAIClient implements LLMClient {
     protected final String baseUrl;
     protected final String model;
     protected final String provider;
-    protected final OkHttpClient httpClient;
+    protected OkHttpClient httpClient;
     protected final ObjectMapper objectMapper;
+    protected int maxRetries = 3;
+    protected long retryBackoffMs = 1000L;
 
     protected BaseOpenAIClient(String apiKey, String baseUrl, String provider, String model) {
         this.apiKey = apiKey;
@@ -34,12 +36,28 @@ public abstract class BaseOpenAIClient implements LLMClient {
         this.model = model;
         this.provider = provider;
         this.objectMapper = new ObjectMapper();
-        this.httpClient = new OkHttpClient.Builder()
+        this.httpClient = buildHttpClient(false);
+    }
+
+    public void configureResilience(int maxRetries, long retryBackoffMs, boolean insecureSkipVerify) {
+        this.maxRetries = Math.max(maxRetries, 1);
+        this.retryBackoffMs = Math.max(retryBackoffMs, 0L);
+        this.httpClient = buildHttpClient(insecureSkipVerify);
+    }
+
+    void setHttpClient(OkHttpClient httpClient) {
+        this.httpClient = httpClient;
+    }
+
+    private OkHttpClient buildHttpClient(boolean insecureSkipVerify) {
+        OkHttpClient.Builder builder = new OkHttpClient.Builder()
                 .connectTimeout(60, TimeUnit.SECONDS)
                 .readTimeout(120, TimeUnit.SECONDS)
-                .writeTimeout(60, TimeUnit.SECONDS)
-                .hostnameVerifier((hostname, session) -> true)
-                .build();
+                .writeTimeout(60, TimeUnit.SECONDS);
+        if (insecureSkipVerify) {
+            builder.hostnameVerifier((hostname, session) -> true);
+        }
+        return builder.build();
     }
 
     @Override
@@ -80,28 +98,63 @@ public abstract class BaseOpenAIClient implements LLMClient {
 
             log.info("Sending request to LLM API: {}, model: {}", url, model);
 
-            try (Response response = httpClient.newCall(request).execute()) {
-                String responseBody = response.body() != null ? response.body().string() : "";
+            int attempts = Math.max(maxRetries, 1);
+            RuntimeException lastError = null;
 
-                if (!response.isSuccessful()) {
-                    log.error("LLM API call failed: {} - {}", response.code(), responseBody);
-                    throw new RuntimeException("LLM API call failed: " + response.code() + " - " + responseBody);
+            for (int attempt = 1; attempt <= attempts; attempt++) {
+                try (Response response = httpClient.newCall(request).execute()) {
+                    String responseBody = response.body() != null ? response.body().string() : "";
+
+                    if (response.isSuccessful()) {
+                        JsonNode responseJson = objectMapper.readTree(responseBody);
+                        String content = responseJson
+                                .path(AiReviewConstants.CHOICES)
+                                .path(0)
+                                .path(AiReviewConstants.MESSAGE)
+                                .path(AiReviewConstants.CONTENT)
+                                .asText();
+
+                        log.info("LLM API call succeeded on attempt {}, response length: {}", attempt, content.length());
+                        return content;
+                    }
+
+                    int code = response.code();
+                    boolean retryable = (code == 429 || code >= 500);
+                    lastError = new RuntimeException("LLM API call failed: " + code + " - " + responseBody);
+
+                    if (!retryable || attempt == attempts) {
+                        log.error("LLM API call failed (attempt {}/{}): {} - {}", attempt, attempts, code, responseBody);
+                        throw lastError;
+                    }
+
+                    log.warn("LLM API returned retryable HTTP {} (attempt {}/{}), backing off before retry", code, attempt, attempts);
+                    sleepBackoff(attempt);
+                } catch (IOException e) {
+                    lastError = new RuntimeException("LLM API call failed: " + e.getMessage(), e);
+                    if (attempt == attempts) {
+                        log.error("LLM API call IO error (attempt {}/{}): {}", attempt, attempts, e.getMessage(), e);
+                        throw lastError;
+                    }
+                    log.warn("LLM API call IO error (attempt {}/{}): {}, backing off before retry", attempt, attempts, e.getMessage());
+                    sleepBackoff(attempt);
                 }
-
-                JsonNode responseJson = objectMapper.readTree(responseBody);
-                String content = responseJson
-                        .path(AiReviewConstants.CHOICES)
-                        .path(0)
-                        .path(AiReviewConstants.MESSAGE)
-                        .path(AiReviewConstants.CONTENT)
-                        .asText();
-
-                log.info("LLM API call succeeded, response length: {}", content.length());
-                return content;
             }
+            throw lastError != null ? lastError : new RuntimeException("LLM API call failed");
         } catch (IOException e) {
-            log.error("LLM API call IO error: {}", e.getMessage(), e);
+            log.error("LLM API request serialization error: {}", e.getMessage(), e);
             throw new RuntimeException("LLM API call failed: " + e.getMessage(), e);
+        }
+    }
+
+    private void sleepBackoff(int attempt) {
+        if (retryBackoffMs <= 0) {
+            return;
+        }
+        long delay = retryBackoffMs * (1L << Math.min(attempt - 1, 5));
+        try {
+            Thread.sleep(delay);
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
         }
     }
 }

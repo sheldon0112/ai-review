@@ -12,7 +12,7 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 /**
- * @author sheldon
+ * @author Sheldon
  * @version 1.0.0
  * @description 扩展WebHook通知
  */

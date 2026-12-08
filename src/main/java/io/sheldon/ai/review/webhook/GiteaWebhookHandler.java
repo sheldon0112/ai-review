@@ -2,6 +2,7 @@ package io.sheldon.ai.review.webhook;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.sheldon.ai.review.constants.AiReviewConstants;
 import io.sheldon.ai.review.entity.MrReviewLog;
@@ -25,7 +26,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 /**
- * @author sheldon
+ * @author Sheldon
  * @version 1.0.0
  * @description GiteaWebhookHandler
  */
@@ -57,6 +58,15 @@ public class GiteaWebhookHandler {
     @Value("${gitea.use-issue-mode:true}")
     private boolean useIssueMode;
 
+    @Value("${review.ignore-paths:package-lock.json,yarn.lock,pnpm-lock.yaml,*.min.js,*.min.css,dist/**,build/**,target/**,node_modules/**,vendor/**}")
+    private String ignorePaths;
+
+    @Value("${review.inline-comments-enabled:true}")
+    private boolean inlineCommentsEnabled = true;
+
+    @Value("${review.max-inline-comments:10}")
+    private int maxInlineComments = 10;
+
     private final OkHttpClient httpClient;
     private final ObjectMapper objectMapper;
 
@@ -75,95 +85,150 @@ public class GiteaWebhookHandler {
             log.info("Processing Gitea PR webhook");
 
             String action = payload.path(AiReviewConstants.ACTION).asText();
-            if (!List.of(AiReviewConstants.ACTION_OPENED, AiReviewConstants.ACTION_SYNCHRONIZE).contains(action)) {
+            if (!List.of(AiReviewConstants.ACTION_OPENED, AiReviewConstants.ACTION_SYNCHRONIZE, AiReviewConstants.ACTION_REOPENED).contains(action)) {
                 log.info("Gitea PR action '{}' ignored", action);
                 return;
             }
 
-            JsonNode pr = payload.path(AiReviewConstants.PULL_REQUEST);
-            String projectName = payload.path(AiReviewConstants.REPOSITORY).path(AiReviewConstants.NAME).asText();
-            String repoFullName = payload.path(AiReviewConstants.REPOSITORY).path(AiReviewConstants.FULL_NAME).asText();
-            String author = pr.path(AiReviewConstants.USER).path(AiReviewConstants.LOGIN).asText();
-            String sourceBranch = pr.path(AiReviewConstants.HEAD).path(AiReviewConstants.LABEL).asText();
-            String targetBranch = pr.path(AiReviewConstants.BASE).path(AiReviewConstants.LABEL).asText();
-            long updatedAt = System.currentTimeMillis() / 1000;
-            String prUrl = normalizeUrl(pr.path(AiReviewConstants.HTML_URL).asText(), giteaUrl);
-            int prNumber = pr.path(AiReviewConstants.NUMBER).asInt();
-
-            // 过滤目标分支（如果配置了仅审查指定分支，支持逗号分隔多分支）
-            if (onlyBranchName != null && !onlyBranchName.isBlank()) {
-                List<String> allowedBranches = Arrays.stream(onlyBranchName.split(","))
-                        .map(String::trim).filter(s -> !s.isEmpty()).collect(Collectors.toList());
-                if (!allowedBranches.isEmpty() && !allowedBranches.contains(targetBranch)) {
-                    log.info("Gitea PR target branch '{}' not in allowed branches {}, skipping", targetBranch, allowedBranches);
-                    return;
-                }
-            }
-
-            // 过滤受保护分支
-            if (onlyProtectedBranches && !isTargetBranchProtected(giteaUrl, giteaToken, repoFullName, targetBranch)) {
-                log.info("Gitea PR target branch '{}' not in protected branches, skipping", targetBranch);
-                return;
-            }
-
-            // 获取PR的代码变更
-            String changesText = fetchPrFiles(giteaUrl, giteaToken, repoFullName, prNumber);
-            if (changesText == null || changesText.isBlank()) {
-                log.info("No supported changes found in Gitea PR");
-                return;
-            }
-
-            // 获取提交信息
-            String commitsText = fetchPrCommits(giteaUrl, giteaToken, repoFullName, prNumber);
-
-            // 执行AI代码审查
-            log.info("Starting AI review for Gitea PR: {}/#{}", projectName, prNumber);
-            String reviewResult = codeReviewService.reviewAndStripCode(changesText, commitsText);
-            int score = codeReviewService.parseReviewScore(reviewResult);
-
-            // 发布评论
-            if (useIssueMode) {
-                String issueTitle = AiReviewConstants.GITEA_REVIEW_ISSUE_PR_TITLE_PREFIX + prNumber;
-                int issueNumber = createOrGetReviewIssue(giteaUrl, giteaToken, repoFullName, issueTitle);
-                if (issueNumber > 0) {
-                    addIssueComment(giteaUrl, giteaToken, repoFullName, issueNumber, reviewResult);
-                } else {
-                    postPrComment(giteaUrl, giteaToken, repoFullName, prNumber, reviewResult);
-                }
-            } else {
-                postPrComment(giteaUrl, giteaToken, repoFullName, prNumber, reviewResult);
-            }
-
-            // 计算代码行数
-            int[] additions = {0};
-            int[] deletions = {0};
-            calculateChanges(changesText, additions, deletions);
-
-            // 保存到数据库
-            MrReviewLog mrLog = MrReviewLog.builder()
-                    .projectName(projectName)
-                    .author(author)
-                    .sourceBranch(sourceBranch)
-                    .targetBranch(targetBranch)
-                    .updatedAt(updatedAt)
-                    .commitMessages(commitsText)
-                    .score(score)
-                    .url(prUrl)
-                    .reviewResult(reviewResult)
-                    .additions(additions[0])
-                    .deletions(deletions[0])
-                    .build();
-            reviewService.insertMrReviewLog(mrLog);
-
-            // 发送通知
-            notificationService.sendReviewNotification(
-                    projectName, author, AiReviewConstants.REVIEW_TYPE_PULL_REQUEST, sourceBranch, targetBranch, reviewResult, score, prUrl,
-                    slugifyUrl(giteaUrl), null);
-
+            processPullRequest(
+                    payload.path(AiReviewConstants.PULL_REQUEST),
+                    payload.path(AiReviewConstants.REPOSITORY),
+                    giteaToken, giteaUrl, false
+            );
         } catch (Exception e) {
             log.error("Error handling Gitea PR webhook: {}", e.getMessage(), e);
             notificationService.sendErrorNotification(AiReviewConstants.MSG_ERROR_SERVICE_PREFIX + e.getMessage());
         }
+    }
+
+    @Async
+    public void handleIssueComment(JsonNode payload, String giteaToken, String giteaUrl) {
+        try {
+            String action = payload.path(AiReviewConstants.ACTION).asText();
+            if (!AiReviewConstants.ACTION_CREATED.equals(action)) {
+                return;
+            }
+            JsonNode issue = payload.path("issue");
+            if (issue.path(AiReviewConstants.PULL_REQUEST).isMissingNode() || issue.path(AiReviewConstants.PULL_REQUEST).isNull()) {
+                return;
+            }
+            String commentBody = payload.path("comment").path(AiReviewConstants.BODY).asText("");
+            if (!PathIgnoreMatcher.isReviewCommand(commentBody)) {
+                return;
+            }
+
+            JsonNode repository = payload.path(AiReviewConstants.REPOSITORY);
+            String repoFullName = repository.path(AiReviewConstants.FULL_NAME).asText();
+            int prNumber = issue.path(AiReviewConstants.NUMBER).asInt();
+
+            log.info("Triggered /review command on Gitea PR {}/#{}", repoFullName, prNumber);
+            JsonNode pr = fetchPullRequest(giteaUrl, giteaToken, repoFullName, prNumber);
+            if (pr == null || pr.isMissingNode()) {
+                log.warn("Failed to fetch Gitea PR {}/#{} for /review command", repoFullName, prNumber);
+                return;
+            }
+            processPullRequest(pr, repository, giteaToken, giteaUrl, true);
+        } catch (Exception e) {
+            log.error("Error handling Gitea issue_comment webhook: {}", e.getMessage(), e);
+            notificationService.sendErrorNotification(AiReviewConstants.MSG_ERROR_SERVICE_PREFIX + e.getMessage());
+        }
+    }
+
+    private void processPullRequest(JsonNode pr, JsonNode repository, String giteaToken, String giteaUrl, boolean forceReview) throws IOException {
+        String projectName = repository.path(AiReviewConstants.NAME).asText();
+        String repoFullName = repository.path(AiReviewConstants.FULL_NAME).asText();
+        String author = pr.path(AiReviewConstants.USER).path(AiReviewConstants.LOGIN).asText();
+        String sourceBranch = pr.path(AiReviewConstants.HEAD).path(AiReviewConstants.LABEL).asText();
+        String targetBranch = pr.path(AiReviewConstants.BASE).path(AiReviewConstants.LABEL).asText();
+        String commitSha = pr.path(AiReviewConstants.HEAD).path("sha").asText("");
+        long updatedAt = System.currentTimeMillis() / 1000;
+        String prUrl = normalizeUrl(pr.path(AiReviewConstants.HTML_URL).asText(), giteaUrl);
+        int prNumber = pr.path(AiReviewConstants.NUMBER).asInt();
+
+        if (!forceReview && !commitSha.isBlank() && reviewService.hasMrReviewForCommit(projectName, commitSha)) {
+            log.info("Gitea PR {}/#{} commit {} already reviewed, skipping", projectName, prNumber, commitSha);
+            return;
+        }
+
+        // 过滤目标分支（如果配置了仅审查指定分支，支持逗号分隔多分支）
+        if (!forceReview && onlyBranchName != null && !onlyBranchName.isBlank()) {
+            List<String> allowedBranches = Arrays.stream(onlyBranchName.split(","))
+                    .map(String::trim).filter(s -> !s.isEmpty()).collect(Collectors.toList());
+            if (!allowedBranches.isEmpty() && !allowedBranches.contains(targetBranch)) {
+                log.info("Gitea PR target branch '{}' not in allowed branches {}, skipping", targetBranch, allowedBranches);
+                return;
+            }
+        }
+
+        // 过滤受保护分支
+        if (!forceReview && onlyProtectedBranches && !isTargetBranchProtected(giteaUrl, giteaToken, repoFullName, targetBranch)) {
+            log.info("Gitea PR target branch '{}' not in protected branches, skipping", targetBranch);
+            return;
+        }
+
+        // 获取PR的代码变更
+        String changesText = fetchPrFiles(giteaUrl, giteaToken, repoFullName, prNumber);
+        if (changesText == null || changesText.isBlank()) {
+            log.info("No supported changes found in Gitea PR");
+            return;
+        }
+
+        // 获取提交信息
+        String commitsText = fetchPrCommits(giteaUrl, giteaToken, repoFullName, prNumber);
+
+        // 执行AI代码审查
+        log.info("Starting AI review for Gitea PR: {}/#{}", projectName, prNumber);
+        String reviewResult = codeReviewService.reviewAndStripCode(changesText, commitsText);
+        int score = codeReviewService.parseReviewScore(reviewResult);
+
+        // 发布整体评论
+        if (useIssueMode) {
+            String issueTitle = AiReviewConstants.GITEA_REVIEW_ISSUE_PR_TITLE_PREFIX + prNumber;
+            int issueNumber = createOrGetReviewIssue(giteaUrl, giteaToken, repoFullName, issueTitle);
+            if (issueNumber > 0) {
+                addIssueComment(giteaUrl, giteaToken, repoFullName, issueNumber, reviewResult);
+            } else {
+                postPrComment(giteaUrl, giteaToken, repoFullName, prNumber, reviewResult);
+            }
+        } else {
+            postPrComment(giteaUrl, giteaToken, repoFullName, prNumber, reviewResult);
+        }
+
+        // 发布行级评论（Inline Comment）
+        if (inlineCommentsEnabled) {
+            List<InlineCommentExtractor.InlineComment> inlineComments =
+                    InlineCommentExtractor.extract(reviewResult, changesText, maxInlineComments);
+            if (!inlineComments.isEmpty()) {
+                postPrInlineComments(giteaUrl, giteaToken, repoFullName, prNumber, commitSha, inlineComments);
+            }
+        }
+
+        // 计算代码行数
+        int[] additions = {0};
+        int[] deletions = {0};
+        calculateChanges(changesText, additions, deletions);
+
+        // 保存到数据库
+        MrReviewLog mrLog = MrReviewLog.builder()
+                .projectName(projectName)
+                .author(author)
+                .sourceBranch(sourceBranch)
+                .targetBranch(targetBranch)
+                .updatedAt(updatedAt)
+                .commitMessages(commitsText)
+                .score(score)
+                .url(prUrl)
+                .reviewResult(reviewResult)
+                .additions(additions[0])
+                .deletions(deletions[0])
+                .commitSha(commitSha.isBlank() ? null : commitSha)
+                .build();
+        reviewService.insertMrReviewLog(mrLog);
+
+        // 发送通知
+        notificationService.sendReviewNotification(
+                projectName, author, AiReviewConstants.REVIEW_TYPE_PULL_REQUEST, sourceBranch, targetBranch, reviewResult, score, prUrl,
+                slugifyUrl(giteaUrl), null);
     }
 
     @Async
@@ -181,6 +246,15 @@ public class GiteaWebhookHandler {
             String branch = ref.replace(AiReviewConstants.GIT_REFS_HEADS_PREFIX, "");
             long updatedAt = System.currentTimeMillis() / 1000;
             JsonNode commits = payload.path(AiReviewConstants.COMMITS);
+            String commitSha = payload.path("after").asText("");
+            if (commitSha.isBlank() && commits.isArray() && !commits.isEmpty()) {
+                commitSha = commits.get(0).path(AiReviewConstants.ID).asText("");
+            }
+
+            if (pushReviewEnabled && !commitSha.isBlank() && reviewService.hasPushReviewForCommit(projectName, commitSha)) {
+                log.info("Gitea push {}/{} commit {} already reviewed, skipping", projectName, branch, commitSha);
+                return;
+            }
 
             // 提取 push 链接：优先使用 compare_url（变更对比页），fallback 到第一个 commit URL
             String pushUrl = payload.path(AiReviewConstants.COMPARE_URL).asText(null);
@@ -255,13 +329,14 @@ public class GiteaWebhookHandler {
                     .reviewResult(reviewResult)
                     .additions(additions[0])
                     .deletions(deletions[0])
+                    .commitSha(commitSha.isBlank() ? null : commitSha)
                     .build();
             reviewService.insertPushReviewLog(pushLog);
 
             // 发送通知（仅当有审查结果时）
             if (reviewResult != null && !reviewResult.isBlank()) {
                 notificationService.sendReviewNotification(
-                        projectName, author, AiReviewConstants.REVIEW_TYPE_PUSH, branch, null, reviewResult, score, null,
+                        projectName, author, AiReviewConstants.REVIEW_TYPE_PUSH, branch, null, reviewResult, score, pushUrl,
                         slugifyUrl(giteaUrl), null);
             }
 
@@ -292,6 +367,7 @@ public class GiteaWebhookHandler {
 
             for (JsonNode file : files) {
                 String filename = file.path(AiReviewConstants.FILENAME).asText();
+                if (PathIgnoreMatcher.shouldIgnore(filename, ignorePaths)) continue;
                 String ext = getExtension(filename);
                 if (!supported.contains(ext)) continue;
 
@@ -345,6 +421,7 @@ public class GiteaWebhookHandler {
             JsonNode files = json.path(AiReviewConstants.FILES);
             for (JsonNode file : files) {
                 String filename = file.path(AiReviewConstants.FILENAME).asText();
+                if (PathIgnoreMatcher.shouldIgnore(filename, ignorePaths)) continue;
                 String ext = getExtension(filename);
                 if (!supported.contains(ext)) continue;
 
@@ -381,6 +458,62 @@ public class GiteaWebhookHandler {
             }
         } catch (Exception e) {
             log.error("Failed to post Gitea PR comment: {}", e.getMessage(), e);
+        }
+    }
+
+    private void postPrInlineComments(String giteaUrl, String token, String repoFullName, int prNumber,
+                                      String commitSha, List<InlineCommentExtractor.InlineComment> inlineComments) {
+        try {
+            String url = giteaUrl.replaceAll("/+$", "") + AiReviewConstants.GITEA_API_REPOS_PATH + repoFullName
+                    + "/pulls/" + prNumber + "/reviews";
+            ObjectNode body = objectMapper.createObjectNode();
+            if (commitSha != null && !commitSha.isBlank()) {
+                body.put("commit_id", commitSha);
+            }
+            body.put("event", "COMMENT");
+            body.put(AiReviewConstants.BODY, "AI Review 行级建议");
+
+            ArrayNode commentsNode = objectMapper.createArrayNode();
+            for (InlineCommentExtractor.InlineComment c : inlineComments) {
+                ObjectNode item = objectMapper.createObjectNode();
+                item.put("path", c.path());
+                item.put("new_position", c.line());
+                item.put(AiReviewConstants.BODY, c.body());
+                commentsNode.add(item);
+            }
+            body.set("comments", commentsNode);
+
+            RequestBody requestBody = RequestBody.create(
+                    objectMapper.writeValueAsString(body),
+                    MediaType.parse(AiReviewConstants.MEDIA_TYPE_JSON)
+            );
+            Request request = new Request.Builder()
+                    .url(url)
+                    .addHeader(AiReviewConstants.HEADER_AUTHORIZATION, AiReviewConstants.AUTH_TOKEN_PREFIX + token)
+                    .post(requestBody)
+                    .build();
+
+            try (Response response = httpClient.newCall(request).execute()) {
+                log.info("Posted {} Gitea inline comments on PR #{}: HTTP {}", inlineComments.size(), prNumber, response.code());
+            }
+        } catch (Exception e) {
+            log.warn("Failed to post Gitea inline comments: {}", e.getMessage());
+        }
+    }
+
+    private JsonNode fetchPullRequest(String giteaUrl, String token, String repoFullName, int prNumber) throws IOException {
+        String url = giteaUrl.replaceAll("/+$", "") + AiReviewConstants.GITEA_API_REPOS_PATH + repoFullName + "/pulls/" + prNumber;
+        Request request = new Request.Builder()
+                .url(url)
+                .addHeader(AiReviewConstants.HEADER_AUTHORIZATION, AiReviewConstants.AUTH_TOKEN_PREFIX + token)
+                .get()
+                .build();
+        try (Response response = httpClient.newCall(request).execute()) {
+            if (!response.isSuccessful()) {
+                return null;
+            }
+            String body = response.body() != null ? response.body().string() : "";
+            return objectMapper.readTree(body);
         }
     }
 

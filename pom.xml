@@ -8,7 +8,7 @@
         <version>3.2.5</version>
         <relativePath/>
     </parent>
-    <groupId>io.binghe.ai.review</groupId>
+    <groupId>io.sheldon.ai.review</groupId>
     <artifactId>ai-review</artifactId>
     <version>1.0.0</version>
     <name>ai-review</name>
@@ -34,6 +34,12 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+
+        <!-- Spring Boot Actuator (Health Check) -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
 
         <!-- SQLite -->

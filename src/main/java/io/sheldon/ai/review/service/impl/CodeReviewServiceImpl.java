@@ -19,7 +19,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * @author sheldon
+ * @author Sheldon
  * @version 1.0.0
  * @description CodeReview Servuce实现类
  */
@@ -71,6 +71,7 @@ public class CodeReviewServiceImpl implements CodeReviewService {
         LANG_TO_PROMPT_KEY.put(AiReviewConstants.LANG_PHP, AiReviewConstants.PROMPT_KEY_PHP);
         LANG_TO_PROMPT_KEY.put(AiReviewConstants.LANG_CPP, AiReviewConstants.PROMPT_KEY_CPP);
         LANG_TO_PROMPT_KEY.put(AiReviewConstants.LANG_C, AiReviewConstants.PROMPT_KEY_C);
+        LANG_TO_PROMPT_KEY.put(AiReviewConstants.LANG_VUE, AiReviewConstants.PROMPT_KEY_VUE3);
         LANG_TO_PROMPT_KEY.put(AiReviewConstants.LANG_VUE3, AiReviewConstants.PROMPT_KEY_VUE3);
         LANG_TO_PROMPT_KEY.put(AiReviewConstants.FILE_EXT_JS, AiReviewConstants.PROMPT_KEY_JAVASCRIPT);
         LANG_TO_PROMPT_KEY.put(AiReviewConstants.FILE_EXT_TS, AiReviewConstants.PROMPT_KEY_TYPESCRIPT);
@@ -87,37 +88,141 @@ public class CodeReviewServiceImpl implements CodeReviewService {
             return AiReviewConstants.MSG_CODE_EMPTY;
         }
 
-        // 检测语言
-        String detectedLang = detectLanguageFromDiff(changesText);
-        log.info("检测到的编程语言: {}", detectedLang);
+        int effectiveMaxTokens = maxTokens > 0 ? maxTokens : 10000;
+        int maxChars = effectiveMaxTokens * 4;
 
-        // Token限制截断（简单估算：1 token ≈ 4 chars）
-        if (changesText.length() > maxTokens * 4) {
-            log.info("代码过长，从 {} chars 截断到 {} tokens", changesText.length(), maxTokens);
-            changesText = changesText.substring(0, maxTokens * 4);
-            // 截断后重新检测语言
-            String truncatedLang = detectLanguageFromDiff(changesText);
-            if (!AiReviewConstants.LANG_DEFAULT.equals(truncatedLang)) {
-                detectedLang = truncatedLang;
-            }
+        // 变更未超过阈值时，走原有单次审查流程
+        if (changesText.length() <= maxChars) {
+            String detectedLang = detectLanguageFromDiff(changesText);
+            log.info("检测到的编程语言: {}", detectedLang);
+            return stripMarkdownFence(reviewCode(changesText, commitsText, detectedLang));
         }
 
-        String result = reviewCode(changesText, commitsText, detectedLang);
-        result = result.strip();
+        // 大 PR 按文件拆分并打包为多个不超限的批次分别审查
+        List<String> fileDiffs = splitDiffByFiles(changesText);
+        List<String> batches = packDiffBatches(fileDiffs, maxChars);
+        log.info("变更内容较长（{} chars > {} chars），已按文件拆分为 {} 个批次审查",
+                changesText.length(), maxChars, batches.size());
 
-        // 去掉markdown格式符号
+        if (batches.size() == 1) {
+            String batch = batches.get(0);
+            String detectedLang = detectLanguageFromDiff(batch);
+            return stripMarkdownFence(reviewCode(batch, commitsText, detectedLang));
+        }
+
+        StringBuilder merged = new StringBuilder();
+        merged.append("> 本次代码变更较大，已自动按文件拆分为 ")
+                .append(batches.size())
+                .append(" 个批次分别审查并汇总。\n\n");
+
+        List<Integer> batchScores = new ArrayList<>();
+        for (int i = 0; i < batches.size(); i++) {
+            String batch = batches.get(i);
+            String batchLang = detectLanguageFromDiff(batch);
+            log.info("正在审查第 {}/{} 批次，语言: {}，长度: {} chars", i + 1, batches.size(), batchLang, batch.length());
+            String batchResult = stripMarkdownFence(reviewCode(batch, commitsText, batchLang));
+
+            int batchScore = parseReviewScore(batchResult);
+            if (batchScore > 0) {
+                batchScores.add(batchScore);
+            }
+
+            if (i > 0) {
+                merged.append("\n\n---\n\n");
+            }
+            merged.append("### 批次 ").append(i + 1).append(" / ").append(batches.size()).append("\n\n");
+            merged.append(batchResult);
+        }
+
+        int finalScore = batchScores.isEmpty()
+                ? 0
+                : (int) Math.round(batchScores.stream().mapToInt(Integer::intValue).average().orElse(0));
+        merged.append("\n\n---\n\n### 综合汇总\n")
+                .append("- **审查批次数**: ").append(batches.size()).append("\n")
+                .append("- **综合评分**: 总分:").append(finalScore).append("分");
+
+        return merged.toString();
+    }
+
+    private String stripMarkdownFence(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String result = raw.strip();
         if (result.startsWith("```markdown") && result.endsWith("```")) {
             result = result.substring(11, result.length() - 3).strip();
         }
-
         return result;
+    }
+
+    /**
+     * 按 diff --git 边界将整体 diff 拆分为单文件列表
+     */
+    List<String> splitDiffByFiles(String diffText) {
+        List<String> files = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+
+        for (String line : diffText.split("\\r?\\n", -1)) {
+            if (line.startsWith(AiReviewConstants.FILE_PATTERN_DIFF_GIT_PREFIX) && current.length() > 0) {
+                files.add(current.toString().stripTrailing());
+                current.setLength(0);
+            }
+            if (current.length() > 0) {
+                current.append("\n");
+            }
+            current.append(line);
+        }
+        if (current.length() > 0 && !current.toString().isBlank()) {
+            files.add(current.toString().stripTrailing());
+        }
+        return files;
+    }
+
+    /**
+     * 将单文件 diff 列表贪心打包为多个不超过 maxChars 的批次
+     */
+    List<String> packDiffBatches(List<String> fileDiffs, int maxChars) {
+        List<String> batches = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+
+        for (String fileDiff : fileDiffs) {
+            if (fileDiff.length() > maxChars) {
+                if (current.length() > 0) {
+                    batches.add(current.toString());
+                    current.setLength(0);
+                }
+                batches.add(fileDiff.substring(0, maxChars));
+                continue;
+            }
+
+            if (current.length() > 0 && current.length() + fileDiff.length() + 1 > maxChars) {
+                batches.add(current.toString());
+                current.setLength(0);
+            }
+            if (current.length() > 0) {
+                current.append("\n");
+            }
+            current.append(fileDiff);
+        }
+
+        if (current.length() > 0) {
+            batches.add(current.toString());
+        }
+        return batches;
+    }
+
+    /**
+     * 根据检测到的语言解析对应的提示词 Key
+     */
+    String resolvePromptKey(String language) {
+        return LANG_TO_PROMPT_KEY.getOrDefault(language, AiReviewConstants.PROMPT_KEY_DEFAULT);
     }
 
     /**
      * 执行代码审查
      */
     private String reviewCode(String diffsText, String commitsText, String language) {
-        String promptKey = LANG_TO_PROMPT_KEY.getOrDefault(language, AiReviewConstants.PROMPT_KEY_DEFAULT);
+        String promptKey = resolvePromptKey(language);
         log.info("使用提示词: {}, 风格: {}", promptKey, reviewStyle);
 
         Map<String, String> prompts;
@@ -218,6 +323,9 @@ public class CodeReviewServiceImpl implements CodeReviewService {
                     .max(Map.Entry.comparingByValue())
                     .map(Map.Entry::getKey)
                     .orElse(AiReviewConstants.LANG_DEFAULT);
+            if (AiReviewConstants.LANG_VUE.equals(primaryLang) && vue3Indicators > 0) {
+                primaryLang = AiReviewConstants.LANG_VUE3;
+            }
             log.info("检测到主要编程语言: {}, Vue3指标: {}", primaryLang, vue3Indicators);
             return primaryLang;
         }
@@ -235,10 +343,11 @@ public class CodeReviewServiceImpl implements CodeReviewService {
         }
         Pattern pattern = Pattern.compile("总分[:：]\\s*(\\d+)分?");
         Matcher matcher = pattern.matcher(reviewText);
-        if (matcher.find()) {
-            return Integer.parseInt(matcher.group(1));
+        int lastScore = 0;
+        while (matcher.find()) {
+            lastScore = Integer.parseInt(matcher.group(1));
         }
-        return 0;
+        return lastScore;
     }
 
     /**

@@ -6,7 +6,7 @@ import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
- * @author sheldon
+ * @author Sheldon
  * @version 1.0.0
  * @description 项目启动类
  */

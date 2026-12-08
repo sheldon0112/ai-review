@@ -9,7 +9,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 
 /**
- * @author sheldon
+ * @author Sheldon
  * @version 1.0.0
  * @description FrontendController
  */

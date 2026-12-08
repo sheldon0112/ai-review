@@ -18,10 +18,12 @@ CREATE TABLE `mr_review_log`  (
   `review_result` mediumtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL COMMENT 'AI 审查结果',
   `additions` int(11) NULL DEFAULT 0 COMMENT '新增代码行数',
   `deletions` int(11) NULL DEFAULT 0 COMMENT '删除代码行数',
+  `commit_sha` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT '提交 SHA（用于幂等去重）',
   PRIMARY KEY (`id`) USING BTREE,
   INDEX `idx_mr_author`(`author`) USING BTREE,
   INDEX `idx_mr_project_name`(`project_name`) USING BTREE,
-  INDEX `idx_mr_updated_at`(`updated_at`) USING BTREE
+  INDEX `idx_mr_updated_at`(`updated_at`) USING BTREE,
+  INDEX `idx_mr_project_sha`(`project_name`, `commit_sha`) USING BTREE
 ) ENGINE = InnoDB AUTO_INCREMENT = 1 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = 'MR/PR 代码审查记录' ROW_FORMAT = Dynamic;
 
 -- ----------------------------
@@ -40,10 +42,12 @@ CREATE TABLE `push_review_log`  (
   `review_result` mediumtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL COMMENT 'AI 审查结果',
   `additions` int(11) NULL DEFAULT 0 COMMENT '新增代码行数',
   `deletions` int(11) NULL DEFAULT 0 COMMENT '删除代码行数',
+  `commit_sha` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT '提交 SHA（用于幂等去重）',
   PRIMARY KEY (`id`) USING BTREE,
   INDEX `idx_push_author`(`author`) USING BTREE,
   INDEX `idx_push_project_name`(`project_name`) USING BTREE,
-  INDEX `idx_push_updated_at`(`updated_at`) USING BTREE
+  INDEX `idx_push_updated_at`(`updated_at`) USING BTREE,
+  INDEX `idx_push_project_sha`(`project_name`, `commit_sha`) USING BTREE
 ) ENGINE = InnoDB AUTO_INCREMENT = 1 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = 'Push 代码审查记录' ROW_FORMAT = Dynamic;
 
 SET FOREIGN_KEY_CHECKS = 1;

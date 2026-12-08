@@ -1,0 +1,16 @@
+{
+  "ok": true,
+  "spriteVersionNumber": 2,
+  "run_dir": "/Users/daichen/work/personal_project/ai/ai-review/.codex-pet-runs/yuntuan",
+  "spritesheet": "/Users/daichen/work/personal_project/ai/ai-review/.codex-pet-runs/yuntuan/final/spritesheet-extended.webp",
+  "validation": "/Users/daichen/work/personal_project/ai/ai-review/.codex-pet-runs/yuntuan/final/validation-extended.json",
+  "chroma_despill": "/Users/daichen/work/personal_project/ai/ai-review/.codex-pet-runs/yuntuan/qa/chroma-despill-extended.json",
+  "contact_sheet": "/Users/daichen/work/personal_project/ai/ai-review/.codex-pet-runs/yuntuan/qa/contact-sheet-extended.png",
+  "direction_sheet": "/Users/daichen/work/personal_project/ai/ai-review/.codex-pet-runs/yuntuan/qa/look-directions.png",
+  "direction_semantics": "/Users/daichen/work/personal_project/ai/ai-review/.codex-pet-runs/yuntuan/qa/direction-semantics.json",
+  "blind_direction_validation": "/Users/daichen/work/personal_project/ai/ai-review/.codex-pet-runs/yuntuan/qa/direction-blind-validation.json",
+  "blind_review_resolution": "/Users/daichen/work/personal_project/ai/ai-review/.codex-pet-runs/yuntuan/qa/blind-review-resolution.json",
+  "continuity": "/Users/daichen/work/personal_project/ai/ai-review/.codex-pet-runs/yuntuan/qa/look-continuity.json",
+  "review": "/Users/daichen/work/personal_project/ai/ai-review/.codex-pet-runs/yuntuan/qa/review.json",
+  "package": "/Users/daichen/.codex/pets/yuntuan"
+}

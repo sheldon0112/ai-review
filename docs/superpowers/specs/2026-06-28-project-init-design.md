@@ -2,7 +2,7 @@
 
 - **日期**：2026-06-28
 - **状态**：已确认（待实现）
-- **作者**：ZCode 协作设计
+- **作者**：Sheldon
 
 ## 一、背景与目标
 
@@ -63,7 +63,7 @@ ai-review/
 ### A. 基础工程文件
 - **`.gitignore`**：覆盖 Java/Maven（`target/`、`*.jar`）、敏感配置（`.env`、`*.log`）、IDE（`.idea/`、`.vscode/`、`*.iml`）、OS（`.DS_Store`）。
 - **`README.md`**：基于真实源码编写——架构图、真实 API 端点（`/review/webhook`）、多 LLM 支持列表、基于 `application.yml` 的配置表、Quick Start 三种方式（本地/Docker/Compose）。
-- **`LICENSE`**：Apache-2.0 标准全文，版权署名沿用源码原作 `binghe`。
+- **`LICENSE`**：Apache-2.0 标准全文，版权署名使用 `Sheldon`。
 
 ### B. 部署运行文件
 - **`Dockerfile`**：多阶段构建（`maven:3.9-eclipse-temurin-17` 构建 → `eclipse-temurin:17-jre` 运行），暴露 5002 端口。

@@ -1,0 +1,19 @@
+{
+  "ok": true,
+  "row": "look-row-9",
+  "source": "qa/look-row-9-registered.png",
+  "directions": [
+    {"degree": "000", "expected": "up", "verdict": "pass", "reason": "双眼与鼻尖上扬，头部保持正面。"},
+    {"degree": "022.5", "expected": "up-right", "verdict": "pass", "reason": "眼球和鼻尖由上方向屏幕右侧推进一小步。"},
+    {"degree": "045", "expected": "up-right", "verdict": "pass", "reason": "头部右转增加，同时仍保留明显抬头轴。"},
+    {"degree": "067.5", "expected": "up-right", "verdict": "pass", "reason": "右向轴占主导，眼睛仍略高于水平。"},
+    {"degree": "090", "expected": "right", "verdict": "pass", "reason": "鼻尖与眼球明确越过头部中心指向屏幕右侧。"},
+    {"degree": "112.5", "expected": "down-right", "verdict": "pass", "reason": "右转保持，眼睑与鼻尖开始下收。"},
+    {"degree": "135", "expected": "down-right", "verdict": "pass", "reason": "头部和视线继续均匀向右下推进。"},
+    {"degree": "157.5", "expected": "down-right", "verdict": "pass", "reason": "明显低头且仍保留右向脸部轴，为180前一小步。"}
+  ],
+  "continuity": {
+    "verdict": "pass",
+    "reason": "锚定前爪和基线无跳动，头部转向逐帧推进，无身份、尺度或尾巴换边。"
+  }
+}

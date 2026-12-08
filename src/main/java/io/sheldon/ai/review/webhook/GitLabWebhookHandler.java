@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 /**
- * @author sheldon
+ * @author Sheldon
  * @version 1.0.0
  * @description GitLabWebhookHandler
  */
@@ -54,6 +54,15 @@ public class GitLabWebhookHandler {
     @Value("${review.only-branch-name:}")
     private String onlyBranchName;
 
+    @Value("${review.ignore-paths:package-lock.json,yarn.lock,pnpm-lock.yaml,*.min.js,*.min.css,dist/**,build/**,target/**,node_modules/**,vendor/**}")
+    private String ignorePaths;
+
+    @Value("${review.inline-comments-enabled:true}")
+    private boolean inlineCommentsEnabled = true;
+
+    @Value("${review.max-inline-comments:10}")
+    private int maxInlineComments = 10;
+
     private final OkHttpClient httpClient;
     private final ObjectMapper objectMapper;
 
@@ -74,87 +83,136 @@ public class GitLabWebhookHandler {
             JsonNode objectAttrs = payload.path(AiReviewConstants.OBJECT_ATTRIBUTES);
             String action = objectAttrs.path(AiReviewConstants.ACTION).asText();
 
-            if (!List.of(AiReviewConstants.ACTION_OPEN, AiReviewConstants.ACTION_UPDATE, AiReviewConstants.ACTION_REOPEN, AiReviewConstants.ACTION_MERGE).contains(action)) {
+            if (!List.of(AiReviewConstants.ACTION_OPEN, AiReviewConstants.ACTION_UPDATE, AiReviewConstants.ACTION_REOPEN).contains(action)) {
                 log.info("GitLab MR action '{}' ignored", action);
                 return;
             }
 
-            String projectName = payload.path(AiReviewConstants.PROJECT).path(AiReviewConstants.NAME).asText();
-            String author = payload.path(AiReviewConstants.USER).path(AiReviewConstants.NAME).asText();
-            if (author == null || author.isBlank()) {
-                author = payload.path(AiReviewConstants.USER).path(AiReviewConstants.USERNAME).asText();
-            }
-            String sourceBranch = objectAttrs.path(AiReviewConstants.SOURCE_BRANCH).asText();
-            String targetBranch = objectAttrs.path(AiReviewConstants.TARGET_BRANCH).asText();
-            long updatedAt = System.currentTimeMillis() / 1000;
-            String mrUrl = normalizeUrl(objectAttrs.path(AiReviewConstants.URL).asText(), gitlabUrl);
-            int projectId = payload.path(AiReviewConstants.PROJECT).path(AiReviewConstants.ID).asInt();
-            int mrIid = objectAttrs.path(AiReviewConstants.IID).asInt();
-
-            // 过滤目标分支（如果配置了仅审查指定分支，支持逗号分隔多分支）
-            if (onlyBranchName != null && !onlyBranchName.isBlank()) {
-                List<String> allowedBranches = Arrays.stream(onlyBranchName.split(","))
-                        .map(String::trim).filter(s -> !s.isEmpty()).collect(Collectors.toList());
-                if (!allowedBranches.isEmpty() && !allowedBranches.contains(targetBranch)) {
-                    log.info("GitLab MR target branch '{}' not in allowed branches {}, skipping", targetBranch, allowedBranches);
-                    return;
-                }
-            }
-
-            // 过滤受保护分支
-            if (onlyProtectedBranches && !isTargetBranchProtected(gitlabUrl, gitlabToken, projectId, targetBranch)) {
-                log.info("GitLab MR target branch '{}' not in protected branches, skipping", targetBranch);
-                return;
-            }
-
-            // 获取MR的代码变更
-            String changesText = fetchMrChanges(gitlabUrl, gitlabToken, projectId, mrIid);
-            if (changesText == null || changesText.isBlank()) {
-                log.info("No supported changes found in MR");
-                return;
-            }
-
-            // 获取提交信息
-            String commitsText = fetchMrCommits(gitlabUrl, gitlabToken, projectId, mrIid);
-
-            // 执行AI代码审查
-            log.info("Starting AI review for GitLab MR: {}/{}", projectName, mrIid);
-            String reviewResult = codeReviewService.reviewAndStripCode(changesText, commitsText);
-            int score = codeReviewService.parseReviewScore(reviewResult);
-
-            // 在MR上发布评论
-            postMrComment(gitlabUrl, gitlabToken, projectId, mrIid, reviewResult);
-
-            // 计算代码行数
-            int[] additions = {0};
-            int[] deletions = {0};
-            calculateChanges(changesText, additions, deletions);
-
-            // 保存到数据库
-            MrReviewLog log1 = MrReviewLog.builder()
-                    .projectName(projectName)
-                    .author(author)
-                    .sourceBranch(sourceBranch)
-                    .targetBranch(targetBranch)
-                    .updatedAt(updatedAt)
-                    .commitMessages(commitsText)
-                    .score(score)
-                    .url(mrUrl)
-                    .reviewResult(reviewResult)
-                    .additions(additions[0])
-                    .deletions(deletions[0])
-                    .build();
-            reviewService.insertMrReviewLog(log1);
-
-            // 发送通知
-            notificationService.sendReviewNotification(
-                    projectName, author, AiReviewConstants.REVIEW_TYPE_MERGE_REQUEST, sourceBranch, targetBranch, reviewResult, score, mrUrl,
-                    slugifyUrl(gitlabUrl), null);
-
+            processMergeRequest(objectAttrs, payload.path(AiReviewConstants.PROJECT), payload.path(AiReviewConstants.USER),
+                    gitlabToken, gitlabUrl, false);
         } catch (Exception e) {
             log.error("Error handling GitLab MR webhook: {}", e.getMessage(), e);
             notificationService.sendErrorNotification(AiReviewConstants.MSG_ERROR_SERVICE_PREFIX + e.getMessage());
         }
+    }
+
+    @Async
+    public void handleNote(JsonNode payload, String gitlabToken, String gitlabUrl) {
+        try {
+            JsonNode objectAttrs = payload.path(AiReviewConstants.OBJECT_ATTRIBUTES);
+            String noteableType = objectAttrs.path("noteable_type").asText("");
+            if (!"MergeRequest".equalsIgnoreCase(noteableType)) {
+                return;
+            }
+            String noteBody = objectAttrs.path(AiReviewConstants.NOTE).asText("");
+            if (!PathIgnoreMatcher.isReviewCommand(noteBody)) {
+                return;
+            }
+
+            JsonNode mergeRequest = payload.path("merge_request");
+            if (mergeRequest.isMissingNode()) {
+                return;
+            }
+            log.info("Triggered /review command on GitLab MR !{}", mergeRequest.path(AiReviewConstants.IID).asInt());
+            processMergeRequest(mergeRequest, payload.path(AiReviewConstants.PROJECT), payload.path(AiReviewConstants.USER),
+                    gitlabToken, gitlabUrl, true);
+        } catch (Exception e) {
+            log.error("Error handling GitLab note webhook: {}", e.getMessage(), e);
+            notificationService.sendErrorNotification(AiReviewConstants.MSG_ERROR_SERVICE_PREFIX + e.getMessage());
+        }
+    }
+
+    private void processMergeRequest(JsonNode objectAttrs, JsonNode project, JsonNode user,
+                                     String gitlabToken, String gitlabUrl, boolean forceReview) throws IOException {
+        String projectName = project.path(AiReviewConstants.NAME).asText();
+        String author = user.path(AiReviewConstants.NAME).asText();
+        if (author == null || author.isBlank()) {
+            author = user.path(AiReviewConstants.USERNAME).asText();
+        }
+        String sourceBranch = objectAttrs.path(AiReviewConstants.SOURCE_BRANCH).asText();
+        String targetBranch = objectAttrs.path(AiReviewConstants.TARGET_BRANCH).asText();
+        String commitSha = objectAttrs.path("last_commit").path(AiReviewConstants.ID).asText("");
+        long updatedAt = System.currentTimeMillis() / 1000;
+        String mrUrl = normalizeUrl(objectAttrs.path(AiReviewConstants.URL).asText(), gitlabUrl);
+        int projectId = project.path(AiReviewConstants.ID).asInt();
+        int mrIid = objectAttrs.path(AiReviewConstants.IID).asInt();
+
+        if (!forceReview && !commitSha.isBlank() && reviewService.hasMrReviewForCommit(projectName, commitSha)) {
+            log.info("GitLab MR {}/!{} commit {} already reviewed, skipping", projectName, mrIid, commitSha);
+            return;
+        }
+
+        // 过滤目标分支（如果配置了仅审查指定分支，支持逗号分隔多分支）
+        if (!forceReview && onlyBranchName != null && !onlyBranchName.isBlank()) {
+            List<String> allowedBranches = Arrays.stream(onlyBranchName.split(","))
+                    .map(String::trim).filter(s -> !s.isEmpty()).collect(Collectors.toList());
+            if (!allowedBranches.isEmpty() && !allowedBranches.contains(targetBranch)) {
+                log.info("GitLab MR target branch '{}' not in allowed branches {}, skipping", targetBranch, allowedBranches);
+                return;
+            }
+        }
+
+        // 过滤受保护分支
+        if (!forceReview && onlyProtectedBranches && !isTargetBranchProtected(gitlabUrl, gitlabToken, projectId, targetBranch)) {
+            log.info("GitLab MR target branch '{}' not in protected branches, skipping", targetBranch);
+            return;
+        }
+
+        // 获取MR的代码变更与 diff_refs
+        JsonNode mrChangesJson = fetchMrChangesJson(gitlabUrl, gitlabToken, projectId, mrIid);
+        String changesText = mrChangesJson != null ? extractDiffs(mrChangesJson.path(AiReviewConstants.CHANGES)) : null;
+        if (changesText == null || changesText.isBlank()) {
+            log.info("No supported changes found in MR");
+            return;
+        }
+
+        // 获取提交信息
+        String commitsText = fetchMrCommits(gitlabUrl, gitlabToken, projectId, mrIid);
+
+        // 执行AI代码审查
+        log.info("Starting AI review for GitLab MR: {}/{}", projectName, mrIid);
+        String reviewResult = codeReviewService.reviewAndStripCode(changesText, commitsText);
+        int score = codeReviewService.parseReviewScore(reviewResult);
+
+        // 在MR上发布整体总结评论
+        postMrComment(gitlabUrl, gitlabToken, projectId, mrIid, reviewResult);
+
+        // 发布行级评论（Inline Comment）
+        if (inlineCommentsEnabled && mrChangesJson != null) {
+            JsonNode diffRefs = mrChangesJson.path("diff_refs");
+            List<InlineCommentExtractor.InlineComment> inlineComments =
+                    InlineCommentExtractor.extract(reviewResult, changesText, maxInlineComments);
+            if (!inlineComments.isEmpty() && !diffRefs.isMissingNode()) {
+                postMrInlineComments(gitlabUrl, gitlabToken, projectId, mrIid, diffRefs, inlineComments);
+            }
+        }
+
+        // 计算代码行数
+        int[] additions = {0};
+        int[] deletions = {0};
+        calculateChanges(changesText, additions, deletions);
+
+        // 保存到数据库
+        MrReviewLog log1 = MrReviewLog.builder()
+                .projectName(projectName)
+                .author(author)
+                .sourceBranch(sourceBranch)
+                .targetBranch(targetBranch)
+                .updatedAt(updatedAt)
+                .commitMessages(commitsText)
+                .score(score)
+                .url(mrUrl)
+                .reviewResult(reviewResult)
+                .additions(additions[0])
+                .deletions(deletions[0])
+                .commitSha(commitSha.isBlank() ? null : commitSha)
+                .build();
+        reviewService.insertMrReviewLog(log1);
+
+        // 发送通知
+        notificationService.sendReviewNotification(
+                projectName, author, AiReviewConstants.REVIEW_TYPE_MERGE_REQUEST, sourceBranch, targetBranch, reviewResult, score, mrUrl,
+                slugifyUrl(gitlabUrl), null);
     }
 
     @Async
@@ -168,6 +226,18 @@ public class GitLabWebhookHandler {
             long updatedAt = System.currentTimeMillis() / 1000;
             int projectId = payload.path(AiReviewConstants.PROJECT_ID).asInt();
             JsonNode commits = payload.path(AiReviewConstants.COMMITS);
+            String commitSha = payload.path("after").asText("");
+            if (commitSha.isBlank()) {
+                commitSha = payload.path("checkout_sha").asText("");
+            }
+            if (commitSha.isBlank() && commits.isArray() && !commits.isEmpty()) {
+                commitSha = commits.get(0).path(AiReviewConstants.ID).asText("");
+            }
+
+            if (pushReviewEnabled && !commitSha.isBlank() && reviewService.hasPushReviewForCommit(projectName, commitSha)) {
+                log.info("GitLab push {}/{} commit {} already reviewed, skipping", projectName, branch, commitSha);
+                return;
+            }
 
             // 提取 push 链接：优先使用第一个 commit 的 URL，fallback 到 project.web_url
             String pushUrl = null;
@@ -235,13 +305,14 @@ public class GitLabWebhookHandler {
                     .reviewResult(reviewResult)
                     .additions(additions[0])
                     .deletions(deletions[0])
+                    .commitSha(commitSha.isBlank() ? null : commitSha)
                     .build();
             reviewService.insertPushReviewLog(pushLog);
 
             // 发送通知（仅当有审查结果时）
             if (reviewResult != null && !reviewResult.isBlank()) {
                 notificationService.sendReviewNotification(
-                        projectName, author, AiReviewConstants.REVIEW_TYPE_PUSH, branch, null, reviewResult, score, null,
+                        projectName, author, AiReviewConstants.REVIEW_TYPE_PUSH, branch, null, reviewResult, score, pushUrl,
                         slugifyUrl(gitlabUrl), null);
             }
 
@@ -251,7 +322,7 @@ public class GitLabWebhookHandler {
         }
     }
 
-    private String fetchMrChanges(String gitlabUrl, String token, int projectId, int mrIid) throws IOException {
+    private JsonNode fetchMrChangesJson(String gitlabUrl, String token, int projectId, int mrIid) throws IOException {
         String url = gitlabUrl.replaceAll("/+$", "") + AiReviewConstants.GITLAB_API_PROJECTS_PATH + projectId + "/merge_requests/" + mrIid + "/changes";
         Request request = new Request.Builder()
                 .url(url)
@@ -265,8 +336,7 @@ public class GitLabWebhookHandler {
                 return null;
             }
             String body = response.body() != null ? response.body().string() : "";
-            JsonNode json = objectMapper.readTree(body);
-            return extractDiffs(json.path(AiReviewConstants.CHANGES));
+            return objectMapper.readTree(body);
         }
     }
 
@@ -308,11 +378,15 @@ public class GitLabWebhookHandler {
 
     private String extractDiffs(JsonNode changesNode) {
         if (changesNode == null || !changesNode.isArray()) return "";
-        Set<String> supported = new HashSet<>(Arrays.asList(supportedExtensions.split(",")));
+        Set<String> supported = Arrays.stream(supportedExtensions.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .collect(Collectors.toSet());
         StringBuilder sb = new StringBuilder();
 
         for (JsonNode change : changesNode) {
             String newPath = change.path(AiReviewConstants.NEW_PATH).asText();
+            if (PathIgnoreMatcher.shouldIgnore(newPath, ignorePaths)) continue;
             String ext = getExtension(newPath);
             if (!supported.contains(ext)) continue;
 
@@ -349,6 +423,51 @@ public class GitLabWebhookHandler {
             }
         } catch (Exception e) {
             log.error("Failed to post MR comment: {}", e.getMessage(), e);
+        }
+    }
+
+    private void postMrInlineComments(String gitlabUrl, String token, int projectId, int mrIid,
+                                      JsonNode diffRefs, List<InlineCommentExtractor.InlineComment> inlineComments) {
+        String baseSha = diffRefs.path("base_sha").asText("");
+        String startSha = diffRefs.path("start_sha").asText("");
+        String headSha = diffRefs.path("head_sha").asText("");
+        if (baseSha.isBlank() || headSha.isBlank()) {
+            return;
+        }
+        String url = gitlabUrl.replaceAll("/+$", "") + AiReviewConstants.GITLAB_API_PROJECTS_PATH + projectId
+                + "/merge_requests/" + mrIid + "/discussions";
+
+        for (InlineCommentExtractor.InlineComment c : inlineComments) {
+            try {
+                ObjectNode body = objectMapper.createObjectNode();
+                body.put(AiReviewConstants.BODY, c.body());
+
+                ObjectNode position = objectMapper.createObjectNode();
+                position.put("position_type", "text");
+                position.put("base_sha", baseSha);
+                position.put("start_sha", startSha.isBlank() ? baseSha : startSha);
+                position.put("head_sha", headSha);
+                position.put("old_path", c.path());
+                position.put("new_path", c.path());
+                position.put("new_line", c.line());
+                body.set("position", position);
+
+                RequestBody requestBody = RequestBody.create(
+                        objectMapper.writeValueAsString(body),
+                        MediaType.parse(AiReviewConstants.MEDIA_TYPE_JSON)
+                );
+                Request request = new Request.Builder()
+                        .url(url)
+                        .addHeader(AiReviewConstants.HEADER_GITLAB_PRIVATE_TOKEN, token)
+                        .post(requestBody)
+                        .build();
+
+                try (Response response = httpClient.newCall(request).execute()) {
+                    log.info("Posted GitLab inline comment at {}:{}: HTTP {}", c.path(), c.line(), response.code());
+                }
+            } catch (Exception e) {
+                log.warn("Failed to post GitLab inline comment at {}:{}: {}", c.path(), c.line(), e.getMessage());
+            }
         }
     }
 

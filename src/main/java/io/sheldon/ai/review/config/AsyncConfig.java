@@ -7,7 +7,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import java.util.concurrent.Executor;
 
 /**
- * @author sheldon
+ * @author Sheldon
  * @version 1.0.0
  * @description 异步配置类
  */

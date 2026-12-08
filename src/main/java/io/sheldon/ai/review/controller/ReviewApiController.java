@@ -19,7 +19,7 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 /**
- * @author sheldon
+ * @author Sheldon
  * @version 1.0.0
  * @description ReviewApiController
  */
@@ -41,44 +41,70 @@ public class ReviewApiController {
             @RequestParam(required = false) List<String> authors,
             @RequestParam(name = AiReviewConstants.API_PARAM_PROJECT_NAMES, required = false) List<String> projectNames,
             @RequestParam(name = AiReviewConstants.API_PARAM_UPDATED_AT_GTE, required = false) Long updatedAtGte,
-            @RequestParam(name = AiReviewConstants.API_PARAM_UPDATED_AT_LTE, required = false) Long updatedAtLte) {
+            @RequestParam(name = AiReviewConstants.API_PARAM_UPDATED_AT_LTE, required = false) Long updatedAtLte,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int size) {
 
         try {
+            int safePage = Math.max(page, 1);
+            int safeSize = Math.min(Math.max(size, 1), 200);
+
             if (AiReviewConstants.EVENT_PUSH.equals(type)) {
                 List<PushReviewLog> logs = reviewService.getPushReviewLogs(authors, projectNames, updatedAtGte, updatedAtLte);
-                List<Map<String, Object>> data = logs.stream().map(this::pushLogToMap).collect(Collectors.toList());
-
                 double avgScore = logs.stream()
                         .filter(l -> l.getScore() != null)
                         .mapToInt(PushReviewLog::getScore)
                         .average()
                         .orElse(0);
 
-                return ResponseEntity.ok(Map.of(
-                        AiReviewConstants.JSON_FIELD_DATA, data,
-                        AiReviewConstants.JSON_FIELD_TOTAL, data.size(),
-                        AiReviewConstants.JSON_FIELD_AVERAGE_SCORE, avgScore
-                ));
+                List<Map<String, Object>> pageData = paginate(logs, safePage, safeSize).stream()
+                        .map(this::pushLogToMap)
+                        .collect(Collectors.toList());
+
+                return ResponseEntity.ok(buildPagedResponse(pageData, logs.size(), avgScore, safePage, safeSize));
             } else {
                 List<MrReviewLog> logs = reviewService.getMrReviewLogs(authors, projectNames, updatedAtGte, updatedAtLte);
-                List<Map<String, Object>> data = logs.stream().map(this::mrLogToMap).collect(Collectors.toList());
-
                 double avgScore = logs.stream()
                         .filter(l -> l.getScore() != null)
                         .mapToInt(MrReviewLog::getScore)
                         .average()
                         .orElse(0);
 
-                return ResponseEntity.ok(Map.of(
-                        AiReviewConstants.JSON_FIELD_DATA, data,
-                        AiReviewConstants.JSON_FIELD_TOTAL, data.size(),
-                        AiReviewConstants.JSON_FIELD_AVERAGE_SCORE, avgScore
-                ));
+                List<Map<String, Object>> pageData = paginate(logs, safePage, safeSize).stream()
+                        .map(this::mrLogToMap)
+                        .collect(Collectors.toList());
+
+                return ResponseEntity.ok(buildPagedResponse(pageData, logs.size(), avgScore, safePage, safeSize));
             }
         } catch (Exception e) {
             log.error("Error getting review logs: {}", e.getMessage(), e);
             return ResponseEntity.status(500).body(Map.of(AiReviewConstants.JSON_FIELD_ERROR, e.getMessage()));
         }
+    }
+
+    private <T> List<T> paginate(List<T> all, int page, int size) {
+        if (all == null || all.isEmpty()) {
+            return Collections.emptyList();
+        }
+        int fromIndex = (page - 1) * size;
+        if (fromIndex >= all.size()) {
+            return Collections.emptyList();
+        }
+        int toIndex = Math.min(fromIndex + size, all.size());
+        return all.subList(fromIndex, toIndex);
+    }
+
+    private Map<String, Object> buildPagedResponse(List<Map<String, Object>> pageData, int total,
+                                                   double avgScore, int page, int size) {
+        int totalPages = total == 0 ? 1 : (int) Math.ceil((double) total / size);
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put(AiReviewConstants.JSON_FIELD_DATA, pageData);
+        body.put(AiReviewConstants.JSON_FIELD_TOTAL, total);
+        body.put(AiReviewConstants.JSON_FIELD_AVERAGE_SCORE, avgScore);
+        body.put("page", page);
+        body.put("size", size);
+        body.put("total_pages", totalPages);
+        return body;
     }
 
     @GetMapping("/stats")

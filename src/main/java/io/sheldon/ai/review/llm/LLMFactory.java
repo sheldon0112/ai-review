@@ -10,7 +10,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
- * @author sheldon
+ * @author Sheldon
  * @version 1.0.0
  * @description 大模型工厂
  */
@@ -57,6 +57,15 @@ public class LLMFactory {
     @Value("${llm.glm.model:glm-4.7-flash}")
     private String glmModel;
 
+    @Value("${llm.max-retries:3}")
+    private int maxRetries = 3;
+
+    @Value("${llm.retry-backoff-ms:1000}")
+    private long retryBackoffMs = 1000L;
+
+    @Value("${http.insecure-skip-verify:false}")
+    private boolean insecureSkipVerify = false;
+
     public LLMClient getClient() {
         return getClient(provider);
     }
@@ -65,11 +74,13 @@ public class LLMFactory {
         String p = providerName != null ? providerName.toLowerCase() : provider.toLowerCase();
         log.info("Creating LLM client for provider: {}", p);
 
-        return switch (p) {
+        BaseOpenAIClient client = switch (p) {
             case AiReviewConstants.LLM_PROVIDER_DEEPSEEK -> new DeepSeekClient(deepseekApiKey, deepseekBaseUrl, p, deepseekModel);
             case AiReviewConstants.LLM_PROVIDER_QWEN -> new QwenClient(qwenApiKey, qwenBaseUrl, p, qwenModel);
             case AiReviewConstants.LLM_PROVIDER_GLM -> new GlmClient(glmApiKey, glmBaseUrl, p, glmModel);
             default -> new OpenAIClient(openaiApiKey, openaiBaseUrl, p, openaiModel);
         };
+        client.configureResilience(maxRetries, retryBackoffMs, insecureSkipVerify);
+        return client;
     }
 }

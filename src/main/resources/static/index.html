@@ -185,6 +185,28 @@
                         </tbody>
                     </table>
                 </div>
+                <!-- 分页栏 -->
+                <div class="flex flex-wrap items-center justify-between gap-4 mt-4 pt-4 border-t border-gray-200 dark:border-gray-700 text-sm text-gray-600 dark:text-gray-300">
+                    <div id="paginationInfo">第 1 / 1 页（共 0 条）</div>
+                    <div class="flex items-center gap-2">
+                        <label for="pageSizeSelect" class="text-xs">每页</label>
+                        <select id="pageSizeSelect" onchange="changePageSize(this.value)"
+                            class="border border-gray-300 dark:border-gray-600 rounded px-2 py-1 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100">
+                            <option value="10">10 条</option>
+                            <option value="20" selected>20 条</option>
+                            <option value="50">50 条</option>
+                            <option value="100">100 条</option>
+                        </select>
+                        <button id="prevPageBtn" onclick="changePage(-1)"
+                            class="px-3 py-1 rounded border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed">
+                            上一页
+                        </button>
+                        <button id="nextPageBtn" onclick="changePage(1)"
+                            class="px-3 py-1 rounded border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed">
+                            下一页
+                        </button>
+                    </div>
+                </div>
             </div>
 
             <!-- 图表标签页 -->

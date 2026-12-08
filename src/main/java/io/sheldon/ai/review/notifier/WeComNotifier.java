@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 /**
- * @author sheldon
+ * @author Sheldon
  * @version 1.0.0
  * @description 企业微信通知器
  *  * 支持按项目名或URL slug路由不同webhook URL

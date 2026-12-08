@@ -12,7 +12,7 @@ import org.springframework.stereotype.Service;
 import java.util.List;
 
 /**
- * @author sheldon
+ * @author Sheldon
  * @version 1.0.0
  * @description ReviewServiceImpl
  */
@@ -84,5 +84,21 @@ public class ReviewServiceImpl implements ReviewService {
     @Override
     public List<String> getPushDistinctProjectNames() {
         return pushReviewLogRepository.findDistinctProjectNames();
+    }
+
+    @Override
+    public boolean hasMrReviewForCommit(String projectName, String commitSha) {
+        if (projectName == null || projectName.isBlank() || commitSha == null || commitSha.isBlank()) {
+            return false;
+        }
+        return mrReviewLogRepository.existsByProjectNameAndCommitSha(projectName, commitSha);
+    }
+
+    @Override
+    public boolean hasPushReviewForCommit(String projectName, String commitSha) {
+        if (projectName == null || projectName.isBlank() || commitSha == null || commitSha.isBlank()) {
+            return false;
+        }
+        return pushReviewLogRepository.existsByProjectNameAndCommitSha(projectName, commitSha);
     }
 }

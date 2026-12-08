@@ -3,6 +3,8 @@ package io.sheldon.ai.review.constants;
 /**
  * AI Review 全局常量类
  * 统一管理项目中所有写死的字符串常量
+ *
+ * @author Sheldon
  */
 public final class AiReviewConstants {
 
@@ -16,6 +18,10 @@ public final class AiReviewConstants {
     public static final String HEADER_GITEA_EVENT = "X-Gitea-Event";
     /** GitHub Webhook 事件头 */
     public static final String HEADER_GITHUB_EVENT = "X-GitHub-Event";
+    /** GitHub Webhook 签名头 */
+    public static final String HEADER_GITHUB_SIGNATURE_256 = "X-Hub-Signature-256";
+    /** Gitea Webhook 签名头 */
+    public static final String HEADER_GITEA_SIGNATURE = "X-Gitea-Signature";
     /** Gitea Token 请求头 */
     public static final String HEADER_GITEA_TOKEN = "X-Gitea-Token";
     /** GitHub Token 请求头 */
@@ -123,6 +129,8 @@ public final class AiReviewConstants {
     public static final String EVENT_ISSUE_COMMENT = "issue_comment";
     /** Merge Request 事件（GitLab） */
     public static final String EVENT_MERGE_REQUEST = "merge_request";
+    /** Note 评论事件（GitLab） */
+    public static final String EVENT_NOTE = "note";
 
     // ============================
     // PR / MR Action 类型
@@ -134,6 +142,10 @@ public final class AiReviewConstants {
     public static final String ACTION_SYNCHRONIZE = "synchronize";
     /** PR/MR 操作：edited（GitHub） */
     public static final String ACTION_EDITED = "edited";
+    /** PR 操作：reopened（GitHub/Gitea） */
+    public static final String ACTION_REOPENED = "reopened";
+    /** Comment 操作：created（GitHub/Gitea） */
+    public static final String ACTION_CREATED = "created";
     /** MR 操作：open（GitLab） */
     public static final String ACTION_OPEN = "open";
     /** MR 操作：update（GitLab） */
@@ -234,7 +246,7 @@ public final class AiReviewConstants {
     // ============================
 
     /** 默认提示词 Key（无法检测到语言时使用） */
-    public static final String PROMPT_KEY_DEFAULT = "vue3_review_prompt";
+    public static final String PROMPT_KEY_DEFAULT = "code_review_prompt";
     /** 兜底提示词 Key（语言特定提示词加载失败时使用） */
     public static final String PROMPT_KEY_FALLBACK = "code_review_prompt";
     /** 提示词模板资源文件名 */
@@ -732,6 +744,8 @@ public final class AiReviewConstants {
     public static final String WEBHOOK_ERR_MISSING_GITLAB_TOKEN = "Missing GitLab access token";
     /** Webhook错误：缺少GitLab URL */
     public static final String WEBHOOK_ERR_MISSING_GITLAB_URL = "Missing GitLab URL";
+    /** Webhook错误：签名校验失败 */
+    public static final String WEBHOOK_ERR_INVALID_SIGNATURE = "Invalid webhook signature";
 
     // ============================
     // LLM API字段常量

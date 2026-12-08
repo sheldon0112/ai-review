@@ -3,7 +3,7 @@ package io.sheldon.ai.review.llm.openai;
 import io.sheldon.ai.review.llm.BaseOpenAIClient;
 import lombok.extern.slf4j.Slf4j;
 /**
- * @author sheldon
+ * @author Sheldon
  * @version 1.0.0
  * @description 对接OpenAI
  */

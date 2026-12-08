@@ -19,6 +19,8 @@ spring:
 # LLM Configuration
 llm:
   provider: ${LLM_PROVIDER:glm}
+  max-retries: ${LLM_MAX_RETRIES:3}
+  retry-backoff-ms: ${LLM_RETRY_BACKOFF_MS:1000}
   openai:
     api-key: ${OPENAI_API_KEY:}
     base-url: ${OPENAI_API_BASE_URL:https://api.openai.com/v1}
@@ -40,24 +42,30 @@ llm:
 gitlab:
   access-token: ${GITLAB_ACCESS_TOKEN:}
   url: ${GITLAB_URL:https://gitlab.com}
+  webhook-secret: ${GITLAB_WEBHOOK_SECRET:}
 
 github:
   access-token: ${GITHUB_ACCESS_TOKEN:}
   url: ${GITHUB_URL:https://api.github.com}
+  webhook-secret: ${GITHUB_WEBHOOK_SECRET:}
 
 gitea:
   access-token: ${GITEA_ACCESS_TOKEN:}
   url: ${GITEA_URL:}
   use-issue-mode: ${GITEA_USE_ISSUE_MODE:true}
+  webhook-secret: ${GITEA_WEBHOOK_SECRET:}
 
 # Review Configuration
 review:
   supported-extensions: ${SUPPORTED_EXTENSIONS:.java,.py,.php,.yml,.vue,.go,.c,.cpp,.h,.js,.css,.md,.sql,.ts,.tsx,.jsx}
+  ignore-paths: ${REVIEW_IGNORE_PATHS:package-lock.json,yarn.lock,pnpm-lock.yaml,*.min.js,*.min.css,dist/**,build/**,target/**,node_modules/**,vendor/**}
   style: ${REVIEW_STYLE:professional}
   max-tokens: ${REVIEW_MAX_TOKENS:10000}
   push-enabled: ${PUSH_REVIEW_ENABLED:false}
   only-protected-branches: ${MERGE_REVIEW_ONLY_PROTECTED_BRANCHES_ENABLED:false}
   only-branch-name: ${MERGE_REVIEW_ONLY_BRANCH_NAME:}
+  inline-comments-enabled: ${REVIEW_INLINE_COMMENTS_ENABLED:true}
+  max-inline-comments: ${REVIEW_MAX_INLINE_COMMENTS:10}
 
 # Notification Configuration
 notification:
@@ -78,7 +86,27 @@ notification:
 scheduler:
   report-cron: ${REPORT_CRONTAB_EXPRESSION:0 0 18 * * MON-FRI}
 
+# Dashboard Basic Auth (Optional)
+dashboard:
+  auth:
+    username: ${DASHBOARD_USERNAME:}
+    password: ${DASHBOARD_PASSWORD:}
+
+# HTTP Client Security
+http:
+  insecure-skip-verify: ${HTTP_INSECURE_SKIP_VERIFY:false}
+
+# Actuator Health Check
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: when_authorized
+
 logging:
   level:
-    com.aireviewer: INFO
+    io.sheldon.ai.review: INFO
     org.springframework: WARN

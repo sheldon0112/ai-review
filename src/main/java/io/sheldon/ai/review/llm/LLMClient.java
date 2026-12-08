@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * @author sheldon
+ * @author Sheldon
  * @version 1.0.0
  * @description 大模型客户端接口
  */

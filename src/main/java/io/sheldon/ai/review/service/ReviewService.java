@@ -6,7 +6,7 @@ import io.sheldon.ai.review.entity.PushReviewLog;
 import java.util.List;
 
 /**
- * @author sheldon
+ * @author Sheldon
  * @version 1.0.0
  * @description ReviewService
  */
@@ -29,4 +29,8 @@ public interface ReviewService {
     List<String> getPushDistinctAuthors();
 
     List<String> getPushDistinctProjectNames();
+
+    boolean hasMrReviewForCommit(String projectName, String commitSha);
+
+    boolean hasPushReviewForCommit(String projectName, String commitSha);
 }

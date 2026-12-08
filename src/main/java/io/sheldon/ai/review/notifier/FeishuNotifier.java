@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 import java.util.concurrent.TimeUnit;
 
 /**
- * @author sheldon
+ * @author Sheldon
  * @version 1.0.0
  * @description 飞书通知器
  *  * 支持按项目名或URL slug路由不同webhook URL

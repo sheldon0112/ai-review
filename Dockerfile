@@ -16,7 +16,7 @@ FROM eclipse-temurin:17-jre
 
 LABEL org.opencontainers.image.title="ai-review" \
       org.opencontainers.image.description="AI 代码审查服务" \
-      org.opencontainers.image.source="https://github.com/binghe001"
+      org.opencontainers.image.authors="Sheldon"
 
 WORKDIR /app
 

@@ -5,7 +5,7 @@ import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 /**
- * @author sheldon
+ * @author Sheldon
  * @version 1.0.0
  * @description Web配置
  */

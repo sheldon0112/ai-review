@@ -8,7 +8,7 @@ import org.springframework.stereotype.Repository;
 
 import java.util.List;
 /**
- * @author sheldon
+ * @author Sheldon
  * @version 1.0.0
  * @description Push CR记录
  */
@@ -33,4 +33,6 @@ public interface PushReviewLogRepository extends JpaRepository<PushReviewLog, Lo
 
     @Query("SELECT DISTINCT p.projectName FROM PushReviewLog p ORDER BY p.projectName")
     List<String> findDistinctProjectNames();
+
+    boolean existsByProjectNameAndCommitSha(String projectName, String commitSha);
 }
